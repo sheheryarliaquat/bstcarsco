@@ -39,6 +39,48 @@ interface Suggestion {
   secondaryText: string
   types: string[]
   location: Location
+  /** Set for Google Places results: the full location is loaded when picked. */
+  googlePlaceId?: string
+}
+
+type GoogleSuggestion = { placeId: string; mainText: string; secondaryText: string; types: string[] }
+
+function newSessionToken(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().replace(/-/g, "")
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`
+}
+
+/** Google Places suggestions, or null when Google isn't set up (then OpenStreetMap is used). */
+async function fetchGoogleSuggestions(query: string, session: string): Promise<Suggestion[] | null> {
+  const res = await fetch(`/api/places/autocomplete?q=${encodeURIComponent(query)}&session=${session}`)
+  if (!res.ok) return null
+  const data = (await res.json()) as { suggestions?: GoogleSuggestion[] }
+  return (data.suggestions ?? []).map((g) => {
+    const description = [g.mainText, g.secondaryText].filter(Boolean).join(", ")
+    const types: string[] = []
+    if (g.types.includes("airport")) types.push("airport")
+    if (g.types.some((t) => t === "train_station" || t === "transit_station" || t === "subway_station")) {
+      types.push("transit_station")
+    }
+    return {
+      description,
+      placeId: `g-${g.placeId}`,
+      mainText: g.mainText,
+      secondaryText: g.secondaryText,
+      types,
+      googlePlaceId: g.placeId,
+      location: {
+        formattedAddress: description,
+        latitude: 0,
+        longitude: 0,
+        placeId: g.placeId,
+        postcode: "",
+        city: "",
+        country: "United Kingdom",
+      },
+    }
+  })
 }
 
 const DISTRICT = /^[A-Z]{1,2}\d[A-Z\d]?$/i
@@ -170,6 +212,11 @@ export function LocationAutocomplete({
   const [picking, setPicking] = useState(false)
   /** Opened from the ▾ button: list every place, ignoring what is typed. */
   const [showAll, setShowAll] = useState(false)
+  /** True while the dropdown shows Google results (it then needs Google's attribution). */
+  const [usingGoogle, setUsingGoogle] = useState(false)
+  /** false once the site answers that Google isn't set up, so we stop asking. */
+  const googleRef = useRef<boolean | null>(null)
+  const sessionRef = useRef<string>("")
   const inputRef = useRef<HTMLInputElement>(null)
   // "enforced": only places in allowedPlaces may be chosen.
   // "restricted" (list mode): show places first + addresses, with the ▾ list button.
@@ -205,6 +252,20 @@ export function LocationAutocomplete({
     setLoading(true)
     try {
       const places = placesRef.current
+      // Google Places first (house numbers, terminals, hotels...), when the site has a key.
+      if (!Array.isArray(places) && googleRef.current !== false) {
+        if (!sessionRef.current) sessionRef.current = newSessionToken()
+        const google = await fetchGoogleSuggestions(query, sessionRef.current).catch(() => null)
+        if (google) {
+          googleRef.current = true
+          setUsingGoogle(true)
+          setSuggestions(google)
+          setLoading(false)
+          return
+        }
+        if (googleRef.current === null) googleRef.current = false
+      }
+      setUsingGoogle(false)
       const limit = Array.isArray(places) ? 15 : 6
       const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=gb&addressdetails=1&limit=${limit}`
       const res = await fetch(url, {
@@ -358,14 +419,33 @@ export function LocationAutocomplete({
       e.preventDefault()
       const i = Math.min(activeIndex, optionCount - 1)
       if (i < placeMatches.length) void selectPlace(placeMatches[i])
-      else selectSuggestion(addressMatches[i - placeMatches.length])
+      else void selectSuggestion(addressMatches[i - placeMatches.length])
     } else if (e.key === "Escape") {
       setShowSuggestions(false)
     }
   }
 
-  function selectSuggestion(suggestion: Suggestion) {
-    chooseLocation(suggestion.location)
+  async function selectSuggestion(suggestion: Suggestion) {
+    if (!suggestion.googlePlaceId) {
+      chooseLocation(suggestion.location)
+      return
+    }
+    onChange(suggestion.description)
+    setShowSuggestions(false)
+    setPicking(true)
+    try {
+      const res = await fetch(
+        `/api/places/details?id=${encodeURIComponent(suggestion.googlePlaceId)}&session=${sessionRef.current}`
+      )
+      const data = (await res.json().catch(() => ({}))) as { location?: Location }
+      if (res.ok && data.location) chooseLocation(data.location)
+      else setNotCovered("Couldn't load that address. Please try again.")
+    } catch {
+      setNotCovered("Couldn't load that address. Please try again.")
+    } finally {
+      setPicking(false)
+      sessionRef.current = ""
+    }
   }
 
   function handleUseMyLocation() {
@@ -498,7 +578,7 @@ export function LocationAutocomplete({
             <button
               key={s.placeId}
               type="button"
-              onClick={() => selectSuggestion(s)}
+              onClick={() => void selectSuggestion(s)}
               className="flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[#F4F6F9]"
             >
               <div className="mt-0.5">
@@ -514,6 +594,9 @@ export function LocationAutocomplete({
               </div>
             </button>
           ))}
+          {usingGoogle && (
+            <p className="border-t border-[#F4F6F9] px-3 py-1.5 text-right text-[11px] text-[#5B6577]">powered by Google</p>
+          )}
         </div>
       )}
 
@@ -589,7 +672,7 @@ export function LocationAutocomplete({
                     aria-selected={activeIndex === i}
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setActiveIndex(i)}
-                    onClick={() => selectSuggestion(s)}
+                    onClick={() => void selectSuggestion(s)}
                     className={cn(
                       "flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors",
                       activeIndex === i ? "bg-[#EEF2FC]" : "hover:bg-[#F4F6F9]"
