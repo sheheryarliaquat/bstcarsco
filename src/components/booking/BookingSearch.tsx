@@ -15,9 +15,9 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { LocationAutocomplete } from "./LocationAutocomplete"
-import { getPickupPlaces, getRouteFares, type PricedPlace } from "@/lib/services/route-fare-service"
+import { findRouteFare, findZone, getRouteFares } from "@/lib/services/route-fare-service"
 import { ensureAuthSession } from "@/lib/firebase/auth"
-import { UK_AIRPORTS } from "@/constants"
+import { VEHICLE_TYPES } from "@/constants"
 import type { Location, RouteFare, TripType, SpecialRequirements } from "@/types"
 import { format } from "date-fns"
 
@@ -86,17 +86,20 @@ export function BookingSearch({ onSearch, initial, className }: BookingSearchPro
     }
   }, [])
 
-  // Shown first in both boxes: every UK airport, then the admin's fixed-price
-  // zones. Any other UK address can still be typed and chosen.
-  const featuredPlaces = useMemo<PricedPlace[]>(() => {
-    const priced = getPickupPlaces(routeFares)
-    const airports: PricedPlace[] = UK_AIRPORTS.map((a) => {
-      const own = priced.find((p) => p.areas.some((x) => x.trim().toUpperCase() === a.code))
-      return own ?? { label: a.name, areas: [a.code] }
+  // Zones of the chosen addresses and the admin's fixed fares between them,
+  // all read from the route fares saved in the database (nothing hardcoded).
+  const pickupZone = useMemo(() => (pickup ? findZone(routeFares, pickup) : null), [routeFares, pickup])
+  const destinationZone = useMemo(
+    () => (destination ? findZone(routeFares, destination) : null),
+    [routeFares, destination]
+  )
+  const zoneFares = useMemo(() => {
+    if (!pickup || !destination) return []
+    return VEHICLE_TYPES.flatMap((t) => {
+      const hit = findRouteFare(routeFares, pickup, destination, t.value)
+      return hit ? [{ label: t.label, price: hit.price }] : []
     })
-    const zones = priced.filter((p) => !UK_AIRPORTS.some((a) => p.areas.some((x) => x.trim().toUpperCase() === a.code)))
-    return [...airports, ...zones]
-  }, [routeFares])
+  }, [routeFares, pickup, destination])
 
   // Any UK address can be booked: London routes in the admin's price list get
   // their fixed fare on the quotes page, everywhere else is priced per mile.
@@ -185,7 +188,6 @@ export function BookingSearch({ onSearch, initial, className }: BookingSearchPro
           value={pickupText}
           onChange={handlePickupText}
           onLocationSelect={handlePickupSelect}
-          featuredPlaces={featuredPlaces}
           placeholder="e.g. SW1A 2AA or 10 Downing Street"
           icon="MapPin"
           geoButton="icon"
@@ -197,12 +199,41 @@ export function BookingSearch({ onSearch, initial, className }: BookingSearchPro
           value={destinationText}
           onChange={handleDestinationText}
           onLocationSelect={setDestination}
-          featuredPlaces={featuredPlaces}
           placeholder="e.g. Heathrow Terminal 5"
           icon="Plane"
           geoButton="icon"
           className="col-span-2"
         />
+
+        {(pickup || destination) && (
+          <div className="col-span-2 rounded-[10px] bg-[#F4F6F9] px-3 py-2.5 text-[13px] text-[#4A5568] lg:col-span-6" aria-live="polite">
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
+              {pickup && (
+                <span>
+                  Pick-up zone: <strong className="text-[#0F1B2D]">{pickupZone?.label ?? "Outside fixed-fare zones"}</strong>
+                </span>
+              )}
+              {destination && (
+                <span>
+                  Drop-off zone: <strong className="text-[#0F1B2D]">{destinationZone?.label ?? "Outside fixed-fare zones"}</strong>
+                </span>
+              )}
+            </div>
+            {pickup && destination && (
+              zoneFares.length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {zoneFares.map((f) => (
+                    <span key={f.label} className="rounded-full bg-white px-2.5 py-1 text-[#0F1B2D] ring-1 ring-[#E2E6EC]">
+                      {f.label} <strong>£{f.price.toFixed(2)}</strong>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1">No fixed fare between these zones — the price is worked out by distance on the next step.</p>
+              )
+            )}
+          </div>
+        )}
 
         <div>
           <span className={LABEL} id="date-label">Date</span>

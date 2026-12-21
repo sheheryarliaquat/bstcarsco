@@ -187,3 +187,12 @@ export function getDropoffPlaces(routes: RouteFare[], pickup: Location): PricedP
 export function locationInPlaces(loc: Location, places: PricedPlace[]): boolean {
   return places.some((p) => sideMatches(loc, p.areas));
 }
+
+/**
+ * The zone (from the admin's route fares) that this address falls in, if any.
+ * Matching is by postcode district, airport or town name — the postcode comes
+ * from the address search or, when missing, from the address's coordinates.
+ */
+export function findZone(routes: RouteFare[], loc: Location): PricedPlace | null {
+  return getPickupPlaces(routes).find((p) => sideMatches(loc, p.areas)) ?? null;
+}
