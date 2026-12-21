@@ -43,6 +43,12 @@ interface Suggestion {
 
 const DISTRICT = /^[A-Z]{1,2}\d[A-Z\d]?$/i
 
+/** The house number at the start of a typed address ("28", "12A", "4-6"), else "". */
+function houseNumberOf(query: string): string {
+  const m = query.trim().match(/^(\d{1,4}[A-Za-z]?(?:\s*-\s*\d{1,4}[A-Za-z]?)?)[\s,]+\S/)
+  return m ? m[1].replace(/\s+/g, "").toUpperCase() : ""
+}
+
 function placeAirport(place: PricedPlace) {
   const codes = place.areas.map((a) => a.trim().toUpperCase())
   return UK_AIRPORTS.find((a) => codes.includes(a.code))
@@ -205,9 +211,35 @@ export function LocationAutocomplete({
         headers: { "User-Agent": "BlueStarCars/1.0 (bstcars.co)" },
       })
       const data = await res.json()
+      // OpenStreetMap rarely knows UK house numbers: "28 Canterbury Avenue, Slough"
+      // comes back as just the street. Keep the number the customer typed.
+      const typedNumber = houseNumberOf(query)
 
       const mapped: Suggestion[] = data.map((item: any) => {
           const addr = item.address || {}
+          const houseNumber: string = addr.house_number || (addr.road && item.class === "highway" ? typedNumber : "")
+          if (houseNumber && addr.road) {
+            const town = addr.city || addr.town || addr.village || ""
+            const street = `${houseNumber} ${addr.road}`
+            const full = [street, addr.suburb, town, addr.postcode].filter(Boolean).join(", ")
+            const placeId = String(item.place_id || item.osm_id || "")
+            return {
+              description: full,
+              placeId,
+              mainText: street,
+              secondaryText: [addr.suburb, town, addr.postcode].filter(Boolean).join(", "),
+              types: [],
+              location: {
+                formattedAddress: full,
+                latitude: parseFloat(item.lat),
+                longitude: parseFloat(item.lon),
+                placeId,
+                postcode: addr.postcode || "",
+                city: town,
+                country: addr.country || "United Kingdom",
+              },
+            }
+          }
           const parts: string[] = []
           if (addr.road) parts.push(addr.road)
           if (addr.city || addr.town || addr.village) parts.push(addr.city || addr.town || addr.village)
