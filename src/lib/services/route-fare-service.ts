@@ -62,6 +62,9 @@ export function parseAreas(input: string): string[] {
     .filter(Boolean);
 }
 
+// Words that show an address is at the airport itself (terminals, stations, airside).
+const AIRPORT_PLACE_WORDS = ['airport', 'terminal', 'airside', 'station'];
+
 const AIRPORT_ONLY_DISTRICTS = new Set(['TW6']);
 
 function outwardCode(postcode: string): string {
@@ -90,9 +93,10 @@ export function locationMatchesArea(loc: Location, token: string): boolean {
     // (E16, RH6, LU2 and CM24 also cover homes and towns near the airport).
     if (outward && AIRPORT_ONLY_DISTRICTS.has(outward) && outward === airport.postcode.toUpperCase()) return true;
     if (new RegExp(`\\b${airport.code.toLowerCase()}\\b`).test(address)) return true;
-    // Name match needs "airport" too, so "City of London" isn't taken for London City Airport.
+    // Name match needs an airport word too, so "City of London" isn't taken for London City Airport.
+    // Terminal and station addresses count ("Heathrow Terminals 2 & 3 Station").
     const words = airportKeywords(airport.name);
-    return words.length > 0 && address.includes('airport') && words.every((w) => address.includes(w));
+    return words.length > 0 && AIRPORT_PLACE_WORDS.some((p) => address.includes(p)) && words.every((w) => address.includes(w));
   }
 
   if (/^[A-Z]{1,2}\d/.test(t)) {
@@ -107,6 +111,10 @@ export function locationMatchesArea(loc: Location, token: string): boolean {
     const letters = outward.match(/^[A-Z]{1,2}/)?.[0] ?? '';
     if (letters === t) return true;
   }
+
+  // An airport terminal is only ever its airport, never the town around it.
+  // (Stops "Heathrow Terminals 2 & 3 Station" matching the Hounslow zone.)
+  if (UK_AIRPORTS.some((a) => locationMatchesArea(loc, a.code))) return false;
 
   // Otherwise treat it as a town or place name.
   return t.length > 2 && address.includes(token.trim().toLowerCase());
