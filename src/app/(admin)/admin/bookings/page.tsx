@@ -12,6 +12,9 @@ import {
   Printer,
   ChevronDown,
   ChevronUp,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
   MapPin,
   Clock,
   User,
@@ -39,12 +42,34 @@ type BookingRow = Booking & { id: string }
 
 const PAGE_SIZES = [10, 25, 50, 100]
 
+type SortKey = "createdAt" | "date" | "total" | "bookingNumber" | "passenger"
+const SORT_OPTIONS: { value: string; label: string }[] = [
+  { value: "createdAt:desc", label: "Newest booked first" },
+  { value: "createdAt:asc", label: "Oldest booked first" },
+  { value: "date:asc", label: "Pickup date – soonest first" },
+  { value: "date:desc", label: "Pickup date – latest first" },
+  { value: "total:desc", label: "Price – highest first" },
+  { value: "total:asc", label: "Price – lowest first" },
+  { value: "bookingNumber:asc", label: "Booking ref A–Z" },
+  { value: "passenger:asc", label: "Passenger name A–Z" },
+]
+
+/** Pickup moment as a sortable number (date + "HH:MM"). */
+function pickupMoment(b: BookingRow): number {
+  const d = new Date(b.date)
+  if (Number.isNaN(d.getTime())) return 0
+  const [h, m] = (b.pickupTime || "00:00").split(":").map((n) => parseInt(n, 10) || 0)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime()
+}
+
 export default function AdminBookingsPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [paymentFilter, setPaymentFilter] = useState<string>("all")
+  const [sortKey, setSortKey] = useState<SortKey>("createdAt")
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
   const [showFilters, setShowFilters] = useState(false)
   const [selectedBooking, setSelectedBooking] = useState<BookingRow | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -135,8 +160,40 @@ export default function AdminBookingsPage() {
       result = result.filter((b) => b.paymentStatus === paymentFilter)
     }
 
+    const nameOf = (b: BookingRow) =>
+      (passengerNames[b.passengerId] || `${b.passengerDetails?.firstName ?? ""} ${b.passengerDetails?.lastName ?? ""}`).trim().toLowerCase()
+    const value = (b: BookingRow): number | string => {
+      switch (sortKey) {
+        case "date": return pickupMoment(b)
+        case "total": return Number(b.total) || 0
+        case "bookingNumber": return (b.bookingNumber || "").toLowerCase()
+        case "passenger": return nameOf(b)
+        default: return new Date(b.createdAt || 0).getTime() || 0
+      }
+    }
+    const dir = sortDir === "asc" ? 1 : -1
+    result.sort((a, b) => {
+      const x = value(a), y = value(b)
+      if (x < y) return -1 * dir
+      if (x > y) return 1 * dir
+      return 0
+    })
+
     return result
-  }, [bookings, search, statusFilter, paymentFilter])
+  }, [bookings, search, statusFilter, paymentFilter, sortKey, sortDir, passengerNames])
+
+  /** Click a column header: sort by it, or flip the direction if it is already the sort. */
+  function sortByColumn(key: string) {
+    const map: Record<string, SortKey> = { bookingNumber: "bookingNumber", passenger: "passenger", date: "date", total: "total" }
+    const k = map[key]
+    if (!k) return
+    if (k === sortKey) setSortDir((d) => (d === "asc" ? "desc" : "asc"))
+    else {
+      setSortKey(k)
+      setSortDir(k === "total" ? "desc" : "asc")
+    }
+    setPage(1)
+  }
 
   const totalPages = Math.ceil(filtered.length / pageSize)
   const paginated = filtered.slice((page - 1) * pageSize, page * pageSize)
@@ -364,6 +421,25 @@ export default function AdminBookingsPage() {
           </select>
 
           <select
+            aria-label="Sort bookings"
+            value={`${sortKey}:${sortDir}`}
+            onChange={(e) => {
+              const [k, d] = e.target.value.split(":")
+              setSortKey(k as SortKey)
+              setSortDir(d as "asc" | "desc")
+              setPage(1)
+            }}
+            className="h-9 rounded-lg border border-[#E2E6EC] bg-white px-3 text-sm text-[#0F1B2D] outline-none focus:border-[#1F4FD8]"
+          >
+            {!SORT_OPTIONS.some((o) => o.value === `${sortKey}:${sortDir}`) && (
+              <option value={`${sortKey}:${sortDir}`}>Custom sort</option>
+            )}
+            {SORT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>Sort: {o.label}</option>
+            ))}
+          </select>
+
+          <select
             value={paymentFilter}
             onChange={(e) => { setPaymentFilter(e.target.value); setPage(1) }}
             className="h-9 rounded-lg border border-[#E2E6EC] bg-white px-3 text-sm text-[#0F1B2D] outline-none focus:border-[#1F4FD8]"
@@ -429,12 +505,26 @@ export default function AdminBookingsPage() {
                 {columns.map((col) => (
                   <th
                     key={col.key}
+                    onClick={col.sortable ? () => sortByColumn(col.key) : undefined}
+                    aria-sort={
+                      col.sortable && ({ bookingNumber: "bookingNumber", passenger: "passenger", date: "date", total: "total" } as Record<string, string>)[col.key] === sortKey
+                        ? sortDir === "asc" ? "ascending" : "descending"
+                        : undefined
+                    }
                     className={cn(
                       "px-4 py-3 text-xs font-semibold uppercase tracking-wider text-[#5B6577]",
                       col.sortable && "cursor-pointer select-none hover:text-[#0F1B2D]"
                     )}
                   >
-                    {col.header}
+                    <span className="inline-flex items-center gap-1">
+                      {col.header}
+                      {col.sortable &&
+                        (({ bookingNumber: "bookingNumber", passenger: "passenger", date: "date", total: "total" } as Record<string, string>)[col.key] === sortKey ? (
+                          sortDir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 opacity-40" />
+                        ))}
+                    </span>
                   </th>
                 ))}
               </tr>
