@@ -92,6 +92,32 @@ export function estimateRoadMiles(pickup: Location, destination: Location): numb
   return Math.round(calculateDistance(pickup, destination) * ROAD_DISTANCE_FACTOR * 10) / 10
 }
 
+/**
+ * Real driving distance (miles) and time (minutes) from Google, through the
+ * site's /api/places/route. Falls back to the straight-line estimate when
+ * Google isn't set up or doesn't answer, so a quote is always possible.
+ */
+export async function getRoadDistance(
+  pickup: Location,
+  destination: Location
+): Promise<{ miles: number; minutes: number | null; source: 'google' | 'estimate' }> {
+  const estimate = { miles: estimateRoadMiles(pickup, destination), minutes: null, source: 'estimate' as const };
+  if (typeof window === 'undefined') return estimate;
+  try {
+    const qs = new URLSearchParams({
+      from: `${pickup.latitude},${pickup.longitude}`,
+      to: `${destination.latitude},${destination.longitude}`,
+    });
+    const res = await fetch(`/api/places/route?${qs}`);
+    if (!res.ok) return estimate;
+    const data = (await res.json()) as { miles?: number; minutes?: number };
+    if (typeof data.miles !== 'number' || !(data.miles > 0)) return estimate;
+    return { miles: data.miles, minutes: typeof data.minutes === 'number' ? data.minutes : null, source: 'google' };
+  } catch {
+    return estimate;
+  }
+}
+
 export function estimateDuration(distanceMiles: number, vehicleType: VehicleType): number {
   const speedMap: Record<VehicleType, number> = {
     saloon: 20,

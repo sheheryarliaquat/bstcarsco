@@ -2,7 +2,7 @@
 
 import { getDocument } from '@/lib/firebase/firestore';
 import { getAllVehicles, getVehicleRates, DEFAULT_VEHICLE_RATES, type VehicleRate } from './vehicle-service';
-import { estimateRoadMiles, estimateDuration } from './pricing';
+import { estimateDuration, getRoadDistance } from './pricing';
 import { getRouteFares, findRouteFare } from './route-fare-service';
 import { VEHICLE_TYPES } from '@/constants';
 import type { Location, Operator, Quote, VehicleType } from '@/types';
@@ -28,11 +28,13 @@ function roundTo2(n: number): number {
 }
 
 export async function getAvailableQuotes(search: QuoteSearch): Promise<Quote[]> {
-  const [vehicles, rates, routeFares] = await Promise.all([
+  const [vehicles, rates, routeFares, road] = await Promise.all([
     getAllVehicles(),
     getVehicleRates(),
     // A failure to read route fares must not block quotes — mileage pricing still applies.
     getRouteFares().catch(() => []),
+    // Real driving miles from Google when set up, else a straight-line estimate.
+    getRoadDistance(search.pickup, search.destination),
   ]);
 
   const eligible = vehicles.filter(
@@ -44,8 +46,9 @@ export async function getAvailableQuotes(search: QuoteSearch): Promise<Quote[]> 
       (!search.wheelchairAccessible || v.wheelchairAccessible)
   );
 
-  // Estimated road miles (straight line + typical detour) for per-mile pricing.
-  const distanceMiles = estimateRoadMiles(search.pickup, search.destination);
+  // Miles used for per-mile pricing (when the price list has no fixed fare).
+  const distanceMiles = road.miles;
+  const journeyMinutes = (type: VehicleType) => road.minutes ?? estimateDuration(distanceMiles, type);
 
   // The admin's saved rates for a car type, else the defaults from Vehicles & Rates.
   const rateFor = (type: VehicleType) =>
@@ -70,7 +73,7 @@ export async function getAvailableQuotes(search: QuoteSearch): Promise<Quote[]> 
   const quotes: Quote[] = [];
   const fixedIds = new Set<string>();
   for (const vehicle of eligible) {
-    const durationMinutes = estimateDuration(distanceMiles, vehicle.vehicleType);
+    const durationMinutes = journeyMinutes(vehicle.vehicleType);
 
     // An admin-set fixed fare for this route and car type wins over mileage pricing.
     const fixedPrice = fixedByType.get(vehicle.vehicleType);
@@ -104,6 +107,7 @@ export async function getAvailableQuotes(search: QuoteSearch): Promise<Quote[]> 
       rating: operator?.rating ?? 0,
       totalReviews: operator?.totalReviews ?? 0,
       estimatedJourneyTime: durationMinutes,
+      distanceMiles,
       isElectric: vehicle.isElectric,
       isHybrid: vehicle.isHybrid,
       price,
@@ -131,7 +135,8 @@ export async function getAvailableQuotes(search: QuoteSearch): Promise<Quote[]> 
       luggageCapacity: meta.luggageCapacity,
       rating: 0,
       totalReviews: 0,
-      estimatedJourneyTime: estimateDuration(distanceMiles, vehicleType),
+      estimatedJourneyTime: journeyMinutes(vehicleType),
+      distanceMiles,
       isElectric: vehicleType === 'electric',
       isHybrid: false,
       price,
@@ -154,7 +159,7 @@ export async function getAvailableQuotes(search: QuoteSearch): Promise<Quote[]> 
     // Anywhere else in the UK: every car type, priced per mile.
     for (const t of VEHICLE_TYPES) {
       if (offered.some((q) => q.vehicleType === t.value)) continue;
-      const q = typeQuote(t.value, mileagePrice(t.value, estimateDuration(distanceMiles, t.value)), false);
+      const q = typeQuote(t.value, mileagePrice(t.value, journeyMinutes(t.value)), false);
       if (q) offered.push(q);
     }
   }

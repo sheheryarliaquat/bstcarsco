@@ -270,6 +270,8 @@ export interface Quote {
   rating: number;
   totalReviews: number;
   estimatedJourneyTime: number;
+  /** Miles the quote was priced on (driving distance when Google is set up). */
+  distanceMiles?: number;
   isElectric: boolean;
   isHybrid: boolean;
   price: number;
