@@ -41,6 +41,7 @@ import { PublicLayout } from "@/components/layout/PublicLayout";
 import { PaymentForm } from "@/components/shared/PaymentForm";
 import { BookingStatus, type Booking } from "@/types";
 import { createBooking } from "@/lib/services/booking-service";
+import { isTylEnabled, startTylPayment } from "@/lib/services/tyl-payment";
 import { calculateDistance } from "@/lib/services/pricing";
 import { PRICING_DEFAULTS } from "@/constants";
 import { ensureAuthSession } from "@/lib/firebase/auth";
@@ -82,6 +83,11 @@ function CheckoutContent() {
   const [promoInput, setPromoInput] = useState("");
   const [specialOpen, setSpecialOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"card" | "cash">("card");
+  // True when Tyl by NatWest card payments are set up on the server.
+  const [tylEnabled, setTylEnabled] = useState(false);
+  useEffect(() => {
+    isTylEnabled().then(setTylEnabled);
+  }, []);
   const [returnDate, setReturnDate] = useState("");
   const [returnTime, setReturnTime] = useState("");
 
@@ -155,6 +161,7 @@ function CheckoutContent() {
     }
     setPaymentLoading(true);
     setPaymentError("");
+    const useTyl = paymentMethod === "card" && tylEnabled;
 
     try {
       let passengerId = "guest-" + Date.now();
@@ -208,15 +215,24 @@ function CheckoutContent() {
         tax,
         total,
         currency: "GBP",
-        paymentStatus: paymentMethod === "card" ? 'completed' : 'pending',
+        // With Tyl the booking waits for NatWest to confirm the payment.
+        paymentStatus: paymentMethod === "card" && !useTyl ? 'completed' : 'pending',
         paymentMethod,
         bookingStatus: paymentMethod === "cash"
           ? BookingStatus.CashPendingApproval
-          : BookingStatus.Confirmed,
+          : useTyl
+            ? BookingStatus.PendingPayment
+            : BookingStatus.Confirmed,
       };
 
       const { id } = await createBooking(bookingData);
       clearCheckoutSelection();
+
+      if (useTyl) {
+        // Leaves this page for NatWest's secure payment page; comes back to the confirmation page.
+        await startTylPayment(id);
+        return;
+      }
 
       router.push(`/booking-confirmation?payment=${paymentMethod}&bookingId=${id}`);
     } catch (err) {
@@ -583,7 +599,20 @@ function CheckoutContent() {
                   </button>
                 </div>
 
-                {paymentMethod === "card" ? (
+                {paymentMethod === "card" && tylEnabled ? (
+                  <div className="rounded-lg border border-[#E2E6EC] bg-[#F4F6F9] p-4">
+                    <div className="flex items-start gap-3">
+                      <CreditCard className="mt-0.5 h-5 w-5 shrink-0 text-[#1F4FD8]" />
+                      <div>
+                        <p className="text-sm font-semibold text-[#0F1B2D]">Secure card payment by NatWest</p>
+                        <p className="mt-1 text-sm text-[#5B6577]">
+                          When you continue, you&apos;ll go to NatWest&apos;s secure page to enter your card details.
+                          We never see or store your card number.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : paymentMethod === "card" ? (
                   <PaymentForm
                     amount={total}
                     onPayment={handlePayment}
