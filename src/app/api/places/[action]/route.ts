@@ -4,10 +4,13 @@
 //       -> { suggestions: [{ placeId, mainText, secondaryText, types }] }
 //   GET /api/places/details?id=<placeId>&session=<token>
 //       -> { location: { formattedAddress, latitude, longitude, placeId, postcode, city, country } }
+//   GET /api/places/route?from=<lat>,<lng>&to=<lat>,<lng>
+//       -> { miles, minutes }  real driving distance and time (Google Routes API)
 //
-// Needs GOOGLE_MAPS_API_KEY in GoDaddy -> app -> Settings -> Secrets (Places API (New)
-// enabled on the key). Without it both answer 503 "places-unavailable" and the
-// site's address box falls back to OpenStreetMap.
+// Needs GOOGLE_MAPS_API_KEY in GoDaddy -> app -> Settings -> Secrets, with
+// "Places API (New)" and "Routes API" enabled on the key. Without it these
+// answer 503 "places-unavailable": the address box falls back to OpenStreetMap
+// and quotes fall back to an estimated road distance.
 
 import { json } from "@/lib/server/http";
 
@@ -39,6 +42,16 @@ type Prediction = {
     text?: { text?: string };
   };
 };
+
+/** "51.53,-0.61" -> [51.53, -0.61], only for valid coordinates. */
+function parsePoint(v: string | null): [number, number] | null {
+  const m = (v || "").match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+  return [lat, lng];
+}
 
 type AddressComponent = { longText?: string; shortText?: string; types?: string[] };
 
@@ -119,6 +132,43 @@ export async function GET(request: Request, { params }: Params) {
           country: str(comp("country")?.longText) || "United Kingdom",
         },
         types: p.types ?? [],
+      });
+    }
+
+    if (action === "route") {
+      const from = parsePoint(url.searchParams.get("from"));
+      const to = parsePoint(url.searchParams.get("to"));
+      if (!from || !to) return json({ error: { code: "invalid-argument", message: "Bad from/to." } }, 400);
+      const point = (p: [number, number]) => ({ location: { latLng: { latitude: p[0], longitude: p[1] } } });
+      const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask": "routes.distanceMeters,routes.duration",
+        },
+        body: JSON.stringify({
+          origin: point(from),
+          destination: point(to),
+          travelMode: "DRIVE",
+          routingPreference: "TRAFFIC_UNAWARE",
+          units: "IMPERIAL",
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        routes?: { distanceMeters?: number; duration?: string }[];
+        error?: { message?: string };
+      };
+      const route = data.routes?.[0];
+      if (!res.ok || typeof route?.distanceMeters !== "number") {
+        console.error("[places] route failed:", res.status, data.error?.message);
+        return json({ error: { code: "places-error", message: "Could not work out the driving distance." } }, 502);
+      }
+      const seconds = parseFloat(String(route.duration ?? "0").replace(/s$/, "")) || 0;
+      return json({
+        miles: Math.round((route.distanceMeters / 1609.344) * 10) / 10,
+        minutes: Math.max(Math.round(seconds / 60), 1),
       });
     }
 

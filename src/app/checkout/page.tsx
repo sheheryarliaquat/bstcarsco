@@ -99,8 +99,9 @@ function CheckoutContent() {
   const search = selection?.search;
   const pickup = search?.pickup;
   const destination = search?.destination;
+  // The miles the fare was priced on; older selections fall back to straight-line.
   const distanceMiles =
-    pickup && destination ? calculateDistance(pickup, destination) : 0;
+    quote?.distanceMiles ?? (pickup && destination ? calculateDistance(pickup, destination) : 0);
 
   // Fare + return leg + extras as chosen on the car selection page; falls back
   // to the single-trip quote price for selections saved before extras existed.
