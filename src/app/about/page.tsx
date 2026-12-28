@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/about" },
   title: "About Us",
   description:
     "Learn about Blue Star Airport Transfers LTD — our mission to make private hire travel easier, fairer, and more transparent across the United Kingdom.",

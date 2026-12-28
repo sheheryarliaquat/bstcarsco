@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/cookie-policy" },
   title: "Cookie Policy",
   description:
     "Learn about the cookies and tracking technologies used by Blue Star Airport Transfers LTD and how to manage your preferences.",

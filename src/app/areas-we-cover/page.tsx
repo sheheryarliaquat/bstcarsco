@@ -3,8 +3,14 @@ import Link from "next/link";
 import { MapPin, ArrowRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { PublicLayout } from "@/components/layout/PublicLayout";
+import { CITIES } from "@/data/cities";
+
+const CITY_PAGE: Record<string, string> = Object.fromEntries(
+  CITIES.flatMap((c) => [[c.name, c.slug], ...(c.slug === "london" ? [["Central London", c.slug]] : [])])
+);
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/areas-we-cover" },
   title: "Areas We Cover",
   description:
     "Blue Star Airport Transfers LTD provides private hire services across the entire United Kingdom. Find your area and book a ride today.",
@@ -89,7 +95,7 @@ export default function AreasPage() {
                     {region.cities.map((city) => (
                       <Link
                         key={city}
-                        href="/"
+                        href={CITY_PAGE[city] ? `/airport-transfers/${CITY_PAGE[city]}` : "/"}
                         className="rounded-full border border-[#E2E6EC] bg-[#F4F6F9] px-3 py-1 text-xs font-medium text-[#0F1B2D] transition-colors hover:border-[#1F4FD8] hover:bg-[#E7EEFF] hover:text-[#1F4FD8]"
                       >
                         {city}

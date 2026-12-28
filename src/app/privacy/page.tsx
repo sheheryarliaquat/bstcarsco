@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: "Privacy Policy",
   description:
     "Learn how Blue Star Airport Transfers LTD collects, uses, and protects your personal data. Your privacy is important to us.",
