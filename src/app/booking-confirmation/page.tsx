@@ -29,6 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { BookingProgress } from "@/components/booking/BookingProgress";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { getBookingByIdAnySource } from "@/lib/services/booking-service";
+import { startTylPayment } from "@/lib/services/tyl-payment";
 import { ensureAuthSession } from "@/lib/firebase/auth";
 import { getVehicle } from "@/lib/services/vehicle-service";
 import { getDocument, onDocumentSnapshot } from "@/lib/firebase/firestore";
@@ -44,6 +45,8 @@ function ConfirmationContent() {
   const [vehicleDescription, setVehicleDescription] = useState<string | null>(null);
   const [operatorName, setOperatorName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState("");
 
   useEffect(() => {
     if (!bookingId) {
@@ -122,9 +125,10 @@ function ConfirmationContent() {
   const isCash = (booking.paymentMethod ?? paymentMethod) === "cash";
   const status = booking.bookingStatus as BookingStatus | undefined;
   const awaitingApproval = status === BookingStatus.CashPendingApproval || (isCash && !status);
+  const paymentFailed = status === BookingStatus.PaymentFailed || (paymentMethod === "failed" && status === BookingStatus.PendingPayment);
+  const awaitingPayment = status === BookingStatus.PendingPayment && !paymentFailed;
   const isCancelled =
-    typeof status === "string" &&
-    (status.startsWith("cancelled") || status === BookingStatus.PaymentFailed || status === BookingStatus.NoShow);
+    typeof status === "string" && (status.startsWith("cancelled") || status === BookingStatus.NoShow);
 
   return (
     <div className="min-h-screen bg-[#F4F6F9]">
@@ -139,7 +143,15 @@ function ConfirmationContent() {
             </div>
           </div>
           <h1 className="text-3xl font-bold text-[#0F1B2D]">
-            {awaitingApproval ? "Booking Submitted!" : isCancelled ? "Booking Cancelled" : "Booking Confirmed!"}
+            {paymentFailed
+              ? "Payment Not Completed"
+              : awaitingPayment
+                ? "Waiting for Payment"
+                : awaitingApproval
+                  ? "Booking Submitted!"
+                  : isCancelled
+                    ? "Booking Cancelled"
+                    : "Booking Confirmed!"}
           </h1>
           <p className="mt-2 text-[#5B6577]">
             Your booking reference is{" "}
@@ -147,6 +159,35 @@ function ConfirmationContent() {
               {booking.bookingNumber}
             </span>
           </p>
+          {(paymentFailed || awaitingPayment) && (
+            <div className="mx-auto mt-4 max-w-md rounded-lg border border-amber-200 bg-amber-50 p-4 text-left">
+              <p className="text-sm font-semibold text-amber-800">
+                {paymentFailed ? "Your card payment didn't go through" : "We haven't received your payment yet"}
+              </p>
+              <p className="mt-1 text-sm text-amber-700">
+                {paymentFailed
+                  ? "No money has been taken. You can try again with the same or another card."
+                  : "If you've just paid, refresh this page in a moment. Otherwise you can pay now."}
+              </p>
+              {retryError && <p className="mt-2 text-sm text-red-700">{retryError}</p>}
+              <Button
+                onClick={async () => {
+                  setRetrying(true)
+                  setRetryError("")
+                  try {
+                    await startTylPayment(searchParams.get("bookingId") ?? "")
+                  } catch (err) {
+                    setRetryError(err instanceof Error ? err.message : "Could not open the payment page.")
+                    setRetrying(false)
+                  }
+                }}
+                disabled={retrying}
+                className="mt-3 bg-[#1F4FD8] text-white hover:bg-[#1F4FD8]/90"
+              >
+                {retrying ? "Opening payment page..." : `Pay £${Number(booking.total ?? 0).toFixed(2)} by card`}
+              </Button>
+            </div>
+          )}
           {isCancelled && (
             <div className="mx-auto mt-4 max-w-md rounded-lg border border-red-200 bg-red-50 p-4">
               <div className="flex items-start gap-3">
