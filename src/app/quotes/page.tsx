@@ -201,7 +201,14 @@ function QuotesContent() {
     selectedOption?.quotes.find((q) => q.id === selectedQuoteId) ?? selectedOption?.quotes[0] ?? null;
 
   const price = selectedQuote
-    ? calculateJourneyPrice(selectedQuote.price, { isReturn, meetAndGreet, childSeat }, extrasPricing)
+    ? calculateJourneyPrice(
+        selectedQuote.price,
+        { isReturn, meetAndGreet, childSeat },
+        extrasPricing,
+        search.pickup && search.destination
+          ? { pickup: search.pickup, destination: search.destination, date: search.date, time: search.time }
+          : undefined
+      )
     : null;
   const vat = price ? Math.round(price.subtotal * VAT_RATE * 100) / 100 : 0;
   const total = price ? price.subtotal + vat : 0;
@@ -500,7 +507,7 @@ function QuotesContent() {
               {price && (
                 <div className="space-y-1.5 border-t border-[#EEF1F5] pt-4 text-sm">
                   {price.lines.map((l) => (
-                    <div key={l.label} className="flex justify-between">
+                    <div key={l.label} className="flex justify-between gap-3">
                       <span className="text-[#5B6577]">{l.label}</span>
                       <span className={l.amount < 0 ? "text-green-700" : "text-[#0F1B2D]"}>
                         {l.amount < 0 ? `−${money(-l.amount)}` : money(l.amount)}
@@ -517,6 +524,9 @@ function QuotesContent() {
                     <span className="text-base font-semibold text-[#0F1B2D]">Total</span>
                     <span className="font-display text-3xl font-bold text-[#0F1B2D]">{money(total)}</span>
                   </div>
+                  {price.notes.map((n) => (
+                    <p key={n} className="rounded-lg bg-[#F4F6F9] px-3 py-2 text-xs text-[#4A5568]">{n}</p>
+                  ))}
                 </div>
               )}
 

@@ -1,18 +1,8 @@
 "use client"
 
 import { useState, useMemo, useEffect } from "react"
-import {
-  Settings,
-  Save,
-  Calculator,
-  Car,
-  Moon,
-  Sun,
-  Plane,
-  MapPin,
-  Clock,
-  AlertTriangle,
-} from "lucide-react"
+import { Settings, Save, Calculator, Car, Route, Sparkles, Percent } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { VEHICLE_TYPES } from "@/constants"
@@ -45,6 +35,14 @@ interface CommissionSettings {
 
 type RateField = "baseFare" | "perMile" | "perMinute" | "minimumFare"
 
+type Tab = "routes" | "rates" | "extras" | "commission"
+const TABS: { id: Tab; label: string; hint: string; icon: typeof Route }[] = [
+  { id: "routes", label: "Fixed route fares", hint: "Zone-to-zone prices", icon: Route },
+  { id: "rates", label: "Per-mile rates", hint: "When no fixed fare", icon: Car },
+  { id: "extras", label: "Extras & charges", hint: "Airport, parking, surcharges", icon: Sparkles },
+  { id: "commission", label: "Commission", hint: "Platform share", icon: Percent },
+]
+
 /** Make sure every car type has a row, keeping saved values (and booking fees) as they are. */
 function withAllVehicleTypes(saved: VehicleRate[] | null): VehicleRate[] {
   const list = saved && saved.length > 0 ? saved : DEFAULT_VEHICLE_RATES
@@ -76,6 +74,7 @@ export default function AdminPricingPage() {
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const [tab, setTab] = useState<Tab>("routes")
 
   useEffect(() => {
     let cancelled = false
@@ -107,7 +106,6 @@ export default function AdminPricingPage() {
     }
   }
   const editCommission = edit(setCommission)
-  const editSurcharges = edit(setSurcharges)
   const editMinimumFare = edit(setMinimumFare)
 
   function updateRate(vehicleType: string, field: RateField, value: number) {
@@ -129,16 +127,17 @@ export default function AdminPricingPage() {
     if (isNaN(dist) || dist <= 0) return null
     const vp = vehiclePricing[previewVehicle]
     if (!vp) return null
+    // Same sum the quotes page uses: base + miles × rate + minutes × rate + booking fee, at least the minimum.
     const base = vp.baseFare
     const distanceCharge = dist * vp.perMile
-    const timeCharge = (dist * 3) * vp.perMinute
-    let subtotal = base + distanceCharge + timeCharge
-    subtotal = Math.max(subtotal, minimumFare)
-    const nightCharge = subtotal * (surcharges.night / 100)
-    const commissionAmount = subtotal * (commission.percent / 100) + commission.flatFee
-    const total = subtotal + commissionAmount
-    return { base, distanceCharge, timeCharge, subtotal, nightCharge, commissionAmount, total }
-  }, [previewDistance, previewVehicle, vehiclePricing, minimumFare, surcharges, commission])
+    const timeCharge = dist * 3 * vp.perMinute
+    const bookingFee = vp.bookingFee ?? 0
+    const raw = base + distanceCharge + timeCharge + bookingFee
+    const total = Math.max(raw, vp.minimumFare)
+    const minimumApplied = total > raw
+    const commissionAmount = total * (commission.percent / 100) + commission.flatFee
+    return { base, distanceCharge, timeCharge, bookingFee, total, minimumApplied, commissionAmount }
+  }, [previewDistance, previewVehicle, vehiclePricing, commission])
 
   async function handleSave() {
     setSaving(true)
@@ -167,44 +166,73 @@ export default function AdminPricingPage() {
     }
   }
 
+  const pageSave = tab === "rates" || tab === "commission"
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#0F1B2D]">Pricing</h1>
-          <p className="text-sm text-[#5B6577]">Configure platform pricing rules and surcharges</p>
+          <p className="text-sm text-[#5B6577]">
+            Customers get the fixed route fare when one exists, otherwise the per-mile rate, plus any extras and charges.
+          </p>
         </div>
-        <Button
-          onClick={handleSave}
-          disabled={loading || saving || !dirty}
-          className="bg-[#1F4FD8] text-white hover:bg-[#1F4FD8]/90"
-        >
-          <Save className="mr-1.5 h-4 w-4" />
-          {loading ? "Loading..." : saving ? "Saving..." : dirty ? "Save Settings" : "Saved"}
-        </Button>
+        {pageSave && (
+          <Button
+            onClick={handleSave}
+            disabled={loading || saving || !dirty}
+            className="bg-[#1F4FD8] text-white hover:bg-[#1F4FD8]/90"
+          >
+            <Save className="mr-1.5 h-4 w-4" />
+            {loading ? "Loading..." : saving ? "Saving..." : dirty ? "Save changes" : "Saved"}
+          </Button>
+        )}
       </div>
-      {status && (
-        <p role="status" className={status.ok ? "text-sm text-green-700" : "text-sm text-red-700"}>
+
+      <div role="tablist" aria-label="Pricing sections" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#EEF1F5] p-1.5 lg:grid-cols-4">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-all",
+              tab === t.id ? "bg-white shadow-sm ring-1 ring-[#E2E6EC]" : "hover:bg-white/60"
+            )}
+          >
+            <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", tab === t.id ? "bg-[#1F4FD8] text-white" : "bg-white text-[#1F4FD8]")}>
+              <t.icon className="h-4.5 w-4.5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold text-[#0F1B2D]">{t.label}</span>
+              <span className="block truncate text-xs text-[#5B6577]">{t.hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {status && pageSave && (
+        <p role="status" className={cn("rounded-lg px-3 py-2 text-sm", status.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700")}>
           {status.text}
         </p>
       )}
 
-      {/* Fixed point-to-point fares per car type */}
-      <RouteFaresEditor />
+      {tab === "routes" && <RouteFaresEditor />}
 
-      {/* Optional extras (meet & greet, child seat, return discount) */}
-      <ExtrasPricingEditor />
+      {tab === "extras" && <ExtrasPricingEditor />}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Commission */}
-        <div className="rounded-xl border border-[#E2E6EC] bg-white p-6">
+      {tab === "commission" && (
+        <div className="max-w-xl rounded-xl border border-[#E2E6EC] bg-white p-6">
           <div className="mb-4 flex items-center gap-2">
             <Settings className="h-5 w-5 text-[#0F1B2D]" />
-            <h3 className="text-base font-bold text-[#0F1B2D]">Platform Commission</h3>
+            <h3 className="text-base font-bold text-[#0F1B2D]">Platform commission</h3>
           </div>
-          <div className="space-y-4">
+          <p className="-mt-2 mb-4 text-xs text-[#5B6577]">The platform&apos;s share of each booking. It is not added to the customer&apos;s price.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-[#0F1B2D]">Commission Percentage (%)</label>
+              <label className="mb-1.5 block text-sm font-medium text-[#0F1B2D]">Commission (%)</label>
               <Input
                 type="number"
                 value={commission.percent}
@@ -215,7 +243,7 @@ export default function AdminPricingPage() {
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-[#0F1B2D]">Flat Fee Per Transaction (£)</label>
+              <label className="mb-1.5 block text-sm font-medium text-[#0F1B2D]">Flat fee per booking (£)</label>
               <Input
                 type="number"
                 value={commission.flatFee}
@@ -227,88 +255,15 @@ export default function AdminPricingPage() {
             </div>
           </div>
         </div>
+      )}
 
-        {/* Surcharges */}
-        <div className="rounded-xl border border-[#E2E6EC] bg-white p-6">
-          <div className="mb-4 flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-[#1F4FD8]" />
-            <h3 className="text-base font-bold text-[#0F1B2D]">Surcharge Settings</h3>
-          </div>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#0F1B2D]">
-                  <Moon className="h-3.5 w-3.5" /> Night Surcharge (%)
-                </label>
-                <Input
-                  type="number"
-                  value={surcharges.night}
-                  onChange={(e) => editSurcharges({ ...surcharges, night: Number(e.target.value) })}
-                  className="h-9"
-                  min={0}
-                  max={100}
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#0F1B2D]">
-                  <Sun className="h-3.5 w-3.5" /> Weekend Surcharge (%)
-                </label>
-                <Input
-                  type="number"
-                  value={surcharges.weekend}
-                  onChange={(e) => editSurcharges({ ...surcharges, weekend: Number(e.target.value) })}
-                  className="h-9"
-                  min={0}
-                  max={100}
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#0F1B2D]">
-                  <Clock className="h-3.5 w-3.5" /> Peak Time Surcharge (%)
-                </label>
-                <Input
-                  type="number"
-                  value={surcharges.peak}
-                  onChange={(e) => editSurcharges({ ...surcharges, peak: Number(e.target.value) })}
-                  className="h-9"
-                  min={0}
-                  max={100}
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#0F1B2D]">
-                  <Plane className="h-3.5 w-3.5" /> Airport Fee (£)
-                </label>
-                <Input
-                  type="number"
-                  value={surcharges.airport}
-                  onChange={(e) => editSurcharges({ ...surcharges, airport: Number(e.target.value) })}
-                  className="h-9"
-                  min={0}
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#0F1B2D]">
-                  <MapPin className="h-3.5 w-3.5" /> Congestion Charge (£)
-                </label>
-                <Input
-                  type="number"
-                  value={surcharges.congestion}
-                  onChange={(e) => editSurcharges({ ...surcharges, congestion: Number(e.target.value) })}
-                  className="h-9"
-                  min={0}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
+      {tab === "rates" && (
+      <>
       {/* Vehicle Base Pricing */}
       <div className="rounded-xl border border-[#E2E6EC] bg-white p-6">
         <div className="mb-4 flex items-center gap-2">
           <Car className="h-5 w-5 text-[#0F1B2D]" />
-          <h3 className="text-base font-bold text-[#0F1B2D]">Vehicle Category Base Pricing</h3>
+          <h3 className="text-base font-bold text-[#0F1B2D]">Per-mile rates by car type</h3>
         </div>
         <p className="-mt-2 mb-4 text-xs text-[#5B6577]">
           These are the per-mile rates customers are charged outside the fixed London routes (same as Vehicles &amp; Rates).
@@ -368,7 +323,7 @@ export default function AdminPricingPage() {
       <div className="rounded-xl border border-[#E2E6EC] bg-white p-6">
         <div className="mb-4 flex items-center gap-2">
           <Calculator className="h-5 w-5 text-[#1F4FD8]" />
-          <h3 className="text-base font-bold text-[#0F1B2D]">Pricing Preview</h3>
+          <h3 className="text-base font-bold text-[#0F1B2D]">Try a price</h3>
         </div>
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex-1 min-w-[200px]">
@@ -407,21 +362,28 @@ export default function AdminPricingPage() {
                 <span className="text-[#5B6577]">Distance ({previewDistance} miles)</span>
                 <span className="text-[#0F1B2D]">£{previewEstimate.distanceCharge.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#5B6577]">Time Estimate</span>
-                <span className="text-[#0F1B2D]">£{previewEstimate.timeCharge.toFixed(2)}</span>
-              </div>
+              {previewEstimate.timeCharge > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[#5B6577]">Time estimate</span>
+                  <span className="text-[#0F1B2D]">£{previewEstimate.timeCharge.toFixed(2)}</span>
+                </div>
+              )}
+              {previewEstimate.bookingFee > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[#5B6577]">Booking fee</span>
+                  <span className="text-[#0F1B2D]">£{previewEstimate.bookingFee.toFixed(2)}</span>
+                </div>
+              )}
               <div className="flex justify-between border-t border-[#E2E6EC] pt-2">
-                <span className="text-[#5B6577]">Subtotal</span>
-                <span className="font-semibold text-[#0F1B2D]">£{previewEstimate.subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#5B6577]">Platform Commission ({commission.percent}% + £{commission.flatFee.toFixed(2)})</span>
-                <span className="text-[#0F1B2D]">£{previewEstimate.commissionAmount.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between border-t border-[#E2E6EC] pt-2">
-                <span className="font-bold text-[#0F1B2D]">Estimated Total</span>
+                <span className="font-bold text-[#0F1B2D]">Customer pays (before extras &amp; VAT)</span>
                 <span className="text-lg font-bold text-[#1F4FD8]">£{previewEstimate.total.toFixed(2)}</span>
+              </div>
+              {previewEstimate.minimumApplied && (
+                <p className="text-xs text-amber-700">Minimum fare applied.</p>
+              )}
+              <div className="flex justify-between text-xs">
+                <span className="text-[#5B6577]">Of which platform commission ({commission.percent}% + £{commission.flatFee.toFixed(2)})</span>
+                <span className="text-[#5B6577]">£{previewEstimate.commissionAmount.toFixed(2)}</span>
               </div>
             </div>
           </div>
@@ -430,6 +392,8 @@ export default function AdminPricingPage() {
           <p className="mt-3 text-sm text-[#5B6577]">Enter a distance to see an estimated price breakdown.</p>
         )}
       </div>
+      </>
+      )}
     </div>
   )
 }

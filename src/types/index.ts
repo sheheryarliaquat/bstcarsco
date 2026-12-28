@@ -404,6 +404,25 @@ export interface BookingExtrasPricing {
   childSeat: number;
   /** Percentage taken off the doubled fare when a return journey is booked. */
   returnDiscountPercent: number;
+  /** Airport drop-off charge per airport code (LHR, LGW, STN, LTN, LCY), £ per journey. */
+  airportDropOff: Record<string, number>;
+  /** Airport pickup / forecourt charge per airport code, £ per journey. */
+  airportPickup: Record<string, number>;
+  /** Short-stay parking added to an airport pickup with meet & greet, £. */
+  airportParking: number;
+  /** Free waiting at airport pickups, minutes (shown to the customer). */
+  freeWaitingMinutes: number;
+  /** Waiting after the free time, £ per minute (shown, charged afterwards). */
+  waitingPerMinute: number;
+  /** London Congestion Charge added when a journey starts or ends in the zone, £. */
+  congestionCharge: number;
+  /** Night surcharge, % of the fare, between nightStartHour and nightEndHour. */
+  nightSurchargePercent: number;
+  nightStartHour: number;
+  nightEndHour: number;
+  /** Bank holiday surcharge, % of the fare, on the dates in bankHolidays (YYYY-MM-DD). */
+  bankHolidaySurchargePercent: number;
+  bankHolidays: string[];
 }
 
 export interface Payout {
