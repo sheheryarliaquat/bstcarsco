@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ArrowLeftRight, CheckCircle, Download, FileSpreadsheet, Plus, Route, Save, Search, Trash2 } from "lucide-react"
+import { ArrowLeftRight, CheckCircle, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Plus, Route, Save, Search, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -53,6 +53,9 @@ function textToLocation(text: string): Location {
   }
 }
 
+const PAGE_SIZE = 25
+const FILTER_AIRPORTS = ["LHR", "LGW", "STN", "LTN", "LCY"]
+
 function toPrice(v: string | undefined): number | undefined {
   if (v === undefined || v.trim() === "") return undefined
   const n = Number(v)
@@ -66,6 +69,11 @@ export function RouteFaresEditor() {
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [search, setSearch] = useState("")
+  const [airportFilter, setAirportFilter] = useState<string | null>(null)
+  const [showInactive, setShowInactive] = useState(true)
+  const [page, setPage] = useState(0)
+  const [showImport, setShowImport] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
   const [draft, setDraft] = useState(emptyDraft)
   const [testFrom, setTestFrom] = useState("")
   const [testTo, setTestTo] = useState("")
@@ -132,13 +140,21 @@ export function RouteFaresEditor() {
       .finally(() => setLoading(false))
   }, [])
 
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return routes
-    return routes.filter((r) =>
-      [r.fromLabel, r.toLabel, ...r.fromAreas, ...r.toAreas].some((t) => t.toLowerCase().includes(q))
-    )
-  }, [routes, search])
+  // Every word typed must match somewhere in the route ("ec heathrow", "sw lgw").
+  const filtered = useMemo(() => {
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return routes.filter((r) => {
+      if (!showInactive && !r.active) return false
+      if (airportFilter && !r.fromAreas.includes(airportFilter) && !r.toAreas.includes(airportFilter)) return false
+      if (words.length === 0) return true
+      const text = [r.fromLabel, r.toLabel, ...r.fromAreas, ...r.toAreas].join(" ").toLowerCase()
+      return words.every((w) => text.includes(w))
+    })
+  }, [routes, search, airportFilter, showInactive])
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount - 1)
+  const visible = filtered.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE)
+  const activeCount = routes.filter((r) => r.active).length
 
   const testResults = useMemo(() => {
     if (!testFrom.trim() || !testTo.trim()) return null
@@ -249,16 +265,24 @@ export function RouteFaresEditor() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#5B6577]" />
-            <Input
-              aria-label="Search routes"
-              placeholder="Search routes"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-9 w-56 pl-8"
-            />
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setShowImport((v) => !v)}
+            className="h-9"
+          >
+            <FileSpreadsheet className="mr-1.5 h-4 w-4 text-[#1E6B44]" />
+            Import / export
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setShowAdd((v) => !v)}
+            className="h-9"
+          >
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add route
+          </Button>
           <Button
             onClick={save}
             disabled={!dirty || saving}
@@ -270,6 +294,7 @@ export function RouteFaresEditor() {
         </div>
       </div>
 
+      {showImport && (
       <div className="flex flex-wrap items-end gap-3 border-b border-[#E2E6EC] bg-[#F4F6F9] px-5 py-4">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-sm font-semibold text-[#0F1B2D]">
@@ -326,6 +351,7 @@ export function RouteFaresEditor() {
           />
         </label>
       </div>
+      )}
 
       {importNote && (
         <p
@@ -351,10 +377,77 @@ export function RouteFaresEditor() {
         </p>
       )}
 
-      <div className="overflow-x-auto">
+      <div className="space-y-3 px-5 pt-5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#5B6577]" />
+          <Input
+            aria-label="Search routes"
+            placeholder="Search by place, postcode or airport, e.g. City Heathrow, SW, LGW"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(0)
+            }}
+            className="h-12 rounded-xl pl-11 pr-10 text-base"
+          />
+          {search && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setSearch("")
+                setPage(0)
+              }}
+              className="absolute right-3 top-3.5 text-[#5B6577] hover:text-[#0F1B2D]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[#5B6577]">Airport:</span>
+          {[null, ...FILTER_AIRPORTS].map((code) => (
+            <button
+              key={code ?? "all"}
+              type="button"
+              onClick={() => {
+                setAirportFilter(code)
+                setPage(0)
+              }}
+              className={cn(
+                "rounded-full px-3 py-1 text-xs font-semibold ring-1 transition-colors",
+                airportFilter === code
+                  ? "bg-[#1F4FD8] text-white ring-[#1F4FD8]"
+                  : "bg-white text-[#0F1B2D] ring-[#E2E6EC] hover:bg-[#F4F6F9]"
+              )}
+            >
+              {code ?? "All"}
+            </button>
+          ))}
+          <label className="ml-auto flex items-center gap-2 text-xs text-[#0F1B2D]">
+            <input
+              type="checkbox"
+              checked={showInactive}
+              onChange={(e) => {
+                setShowInactive(e.target.checked)
+                setPage(0)
+              }}
+              className="h-4 w-4 accent-[#1F4FD8]"
+            />
+            Show switched-off routes
+          </label>
+        </div>
+        <p className="text-xs text-[#5B6577]">
+          {loading
+            ? "Loading..."
+            : `Showing ${filtered.length === 0 ? 0 : currentPage * PAGE_SIZE + 1}–${Math.min((currentPage + 1) * PAGE_SIZE, filtered.length)} of ${filtered.length} matching routes · ${routes.length} routes in total, ${activeCount} switched on`}
+        </p>
+      </div>
+
+      <div className="mt-3 max-h-[70vh] overflow-auto border-y border-[#E2E6EC]">
         <table className="w-full min-w-[1100px] text-left text-sm">
           <thead>
-            <tr className="border-b border-[#E2E6EC] bg-[#F4F6F9] text-xs font-semibold uppercase tracking-wider text-[#5B6577]">
+            <tr className="sticky top-0 z-10 border-b border-[#E2E6EC] bg-[#F4F6F9] text-xs font-semibold uppercase tracking-wider text-[#5B6577]">
               <th className="px-4 py-3">From</th>
               <th className="px-3 py-3">To</th>
               {VEHICLE_TYPES.map((vt) => (
@@ -386,8 +479,8 @@ export function RouteFaresEditor() {
                 </td>
               </tr>
             )}
-            {visible.map((r) => (
-              <tr key={r.id} className={cn("border-b border-[#F4F6F9] align-top", !r.active && "opacity-60")}>
+            {visible.map((r, i) => (
+              <tr key={r.id} className={cn("border-b border-[#F4F6F9] align-top hover:bg-[#EEF2FC]/40", i % 2 === 1 && "bg-[#FAFBFC]", !r.active && "opacity-60")}>
                 <td className="px-4 py-2">
                   <Input
                     aria-label="From name"
@@ -465,7 +558,22 @@ export function RouteFaresEditor() {
         </table>
       </div>
 
-      <div className="grid gap-6 border-t border-[#E2E6EC] p-5 lg:grid-cols-[2fr_1fr]">
+      {pageCount > 1 && (
+        <div className="flex items-center justify-between gap-3 px-5 py-3">
+          <Button variant="outline" size="sm" onClick={() => setPage(Math.max(0, currentPage - 1))} disabled={currentPage === 0}>
+            <ChevronLeft className="mr-1 h-4 w-4" /> Previous
+          </Button>
+          <span className="text-xs text-[#5B6577]">
+            Page {currentPage + 1} of {pageCount}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))} disabled={currentPage >= pageCount - 1}>
+            Next <ChevronRight className="ml-1 h-4 w-4" />
+          </Button>
+        </div>
+      )}
+
+      <div className={cn("grid gap-6 border-t border-[#E2E6EC] p-5", showAdd && "lg:grid-cols-[2fr_1fr]")}>
+        {showAdd && (
         <div>
           <h4 className="mb-3 text-sm font-bold text-[#0F1B2D]">Add a route</h4>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -539,10 +647,11 @@ export function RouteFaresEditor() {
             </Button>
           </div>
         </div>
+        )}
 
         <div className="rounded-lg bg-[#F4F6F9] p-4">
           <h4 className="mb-3 text-sm font-bold text-[#0F1B2D]">Check a fare</h4>
-          <div className="space-y-2">
+          <div className={cn("gap-2", showAdd ? "space-y-2" : "grid sm:grid-cols-2")}>
             <Input
               aria-label="Test pick-up"
               value={testFrom}
