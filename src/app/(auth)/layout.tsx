@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "Blue Star Airport Transfers LTD - Authentication",
   description:
     "Sign in or create an account to book your next journey with Blue Star Airport Transfers LTD.",
+  robots: { index: false, follow: true },
 };
 
 export default function AuthLayout({

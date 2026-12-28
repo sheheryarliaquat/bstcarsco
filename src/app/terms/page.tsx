@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/terms" },
   title: "Terms of Service",
   description:
     "Read the terms and conditions for using the Blue Star Airport Transfers LTD platform. Your rights, responsibilities, and our policies.",

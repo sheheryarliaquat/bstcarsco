@@ -11,6 +11,7 @@ import {
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/faq" },
   title: "Frequently Asked Questions",
   description:
     "Find answers to the most common questions about booking cars with Blue Star Airport Transfers LTD. Payment, cancellations, airports, and more.",

@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/private-hire-services" },
   title: "Private Hire Services",
   description:
     "Explore our full range of UK private hire services — airport transfers, corporate travel, minibus hire, executive travel, wheelchair accessible vehicles, and long-distance journeys.",

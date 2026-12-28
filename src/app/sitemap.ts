@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next'
+import { CITIES } from '@/data/cities'
 
 export const dynamic = "force-static"
 
@@ -19,14 +20,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/terms',
     '/privacy',
     '/cookie-policy',
-    '/login',
-    '/register',
+    ...CITIES.map((c) => `/airport-transfers/${c.slug}`),
   ]
 
   return publicPages.map(page => ({
     url: `${baseUrl}${page}`,
     lastModified: new Date(),
     changeFrequency: 'weekly' as const,
-    priority: page === '' ? 1.0 : 0.8,
+    priority: page === '' ? 1.0 : page.startsWith('/airport-transfers') ? 0.9 : 0.7,
   }))
 }

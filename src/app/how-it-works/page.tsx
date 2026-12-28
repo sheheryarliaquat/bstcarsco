@@ -19,6 +19,7 @@ import {
 import { PublicLayout } from "@/components/layout/PublicLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/how-it-works" },
   title: "How It Works",
   description:
     "Learn how to book a car with Blue Star Airport Transfers LTD in five simple steps. Search, compare, book, travel, and review.",

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { BookingSearch } from "@/components/booking/BookingSearch";
+import { CITIES } from "@/data/cities";
 
 const AIRPORTS = [
   { code: "LHR", name: "Heathrow Airport", city: "London", terminals: 5, distance: "15 mi from Central London" },
@@ -90,6 +91,24 @@ export default function AirportTransfersPage() {
                     <ArrowRight className="mt-1 h-5 w-5 text-[#1F4FD8]" />
                   </CardContent>
                 </Card>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl">
+          <h2 className="text-3xl font-bold text-[#0F1B2D]">Airport transfers by city</h2>
+          <p className="mt-2 text-gray-600">Nearest airports, drive times and local pickup points for each city.</p>
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {CITIES.map((c) => (
+              <Link
+                key={c.slug}
+                href={`/airport-transfers/${c.slug}`}
+                className="rounded-lg border border-[#E2E6EC] bg-white px-4 py-3 text-sm font-semibold text-[#0F1B2D] transition-colors hover:border-[#1F4FD8] hover:text-[#1F4FD8]"
+              >
+                {c.name} airport transfers
               </Link>
             ))}
           </div>
