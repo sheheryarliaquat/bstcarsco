@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { isValidPhone, normalizePhone, PHONE_HINT } from "@/lib/phone";
 import { z } from "zod";
 import {
   Mail,
@@ -49,10 +50,7 @@ const registerSchema = z
     phone: z
       .string()
       .min(1, "Phone number is required")
-      .regex(
-        /^\+44\d{10}$/,
-        "Please enter a valid UK phone number (e.g. +447700900000)"
-      ),
+      .refine(isValidPhone, PHONE_HINT),
     password: z
       .string()
       .min(1, "Password is required")
@@ -95,7 +93,7 @@ export default function RegisterPage() {
       firstName: "",
       lastName: "",
       email: "",
-      phone: "+44",
+      phone: "",
       password: "",
       confirmPassword: "",
     },
@@ -113,7 +111,7 @@ export default function RegisterPage() {
       const result = await signUp(data.email, data.password, {
         firstName: data.firstName,
         lastName: data.lastName,
-        phone: data.phone,
+        phone: normalizePhone(data.phone),
         role: data.role as UserRole,
       });
       const userData = await getUserData(result.user.uid);
@@ -257,7 +255,7 @@ export default function RegisterPage() {
             <Input
               id="phone"
               type="tel"
-              placeholder="+447700900000"
+              placeholder="+44 7700 900000"
               className="h-11 pl-10"
               {...register("phone")}
             />

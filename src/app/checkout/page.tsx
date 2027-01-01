@@ -42,6 +42,7 @@ import { PaymentForm } from "@/components/shared/PaymentForm";
 import { BookingStatus, type Booking } from "@/types";
 import { createBooking } from "@/lib/services/booking-service";
 import { isTylEnabled, startTylPayment } from "@/lib/services/tyl-payment";
+import { isValidPhone, normalizePhone, PHONE_HINT } from "@/lib/phone";
 import { calculateDistance } from "@/lib/services/pricing";
 import { PRICING_DEFAULTS } from "@/constants";
 import { ensureAuthSession } from "@/lib/firebase/auth";
@@ -62,7 +63,7 @@ const passengerSchema = z.object({
   phone: z
     .string()
     .min(1, "Phone number is required")
-    .regex(/^\+44\d{10}$/, "Enter a valid UK number (e.g. +447700900000)"),
+    .refine(isValidPhone, PHONE_HINT),
   createAccount: z.boolean().optional(),
   password: z.string().optional(),
   continueAsGuest: z.boolean().optional(),
@@ -131,7 +132,7 @@ function CheckoutContent() {
       firstName: "",
       lastName: "",
       email: "",
-      phone: "+44",
+      phone: "",
       createAccount: false,
       continueAsGuest: false,
       specialRequirements: "",
@@ -184,7 +185,7 @@ function CheckoutContent() {
           firstName: contact.firstName.trim(),
           lastName: contact.lastName.trim(),
           email: contact.email.trim(),
-          phone: contact.phone.trim(),
+          phone: normalizePhone(contact.phone),
         },
         operatorId: quote.operatorId,
         driverId: "",
@@ -358,7 +359,7 @@ function CheckoutContent() {
                       type="tel"
                       inputMode="tel"
                       autoComplete="tel"
-                      placeholder="+447700900000"
+                      placeholder="+44 7700 900000"
                       className="h-11 pl-10"
                       disabled={continueAsGuest === true}
                       {...register("phone")}
